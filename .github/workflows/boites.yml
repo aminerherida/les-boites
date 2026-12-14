@@ -1,0 +1,59 @@
+name: boites
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Polices
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-liberation fonts-dejavu-core fonts-noto-color-emoji
+      - name: Rendu (95 images par tache, 1080x1920, 30 i/s)
+        run: |
+          cd outils/moteur_three
+          A=$(( ${{ matrix.part }} * 95 )); B=$(( A + 95 )); [ $B -gt 3798 ] && B=3798
+          N=$(( B - A ))
+          for essai in 1 2 3; do
+            rm -rf ../../out; CHROME=$(which google-chrome) node ../ville/rendre.mjs --page boites.html --projet ../../projet --l 1080 --h 1920 --fps 30 --de $A --a $B --sortie ../../out --jpeg 93 && [ $(ls ../../out | wc -l) -eq $N ] && break
+          done
+          [ $(ls ../../out | wc -l) -eq $N ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p${{ matrix.part }}
+          path: out/
+  m:
+    needs: r
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+          merge-multiple: true
+      - name: Montage
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          ffmpeg -y -framerate 30 -i all/img_%05d.jpg -i audio/audio_mix.mp3 -map 0:v -map 1:a -vf "tpad=stop_mode=clone:stop_duration=4" -c:v libx264 -preset slow -crf 19 -pix_fmt yuv420p -r 30 -c:a aac -b:a 192k -shortest LES_BOITES.mp4
+          ffmpeg -y -i LES_BOITES.mp4 -c:v libx264 -preset medium -b:v 2600k -maxrate 3300k -bufsize 6600k -vf scale=720:1280 -c:a aac -b:a 128k LES_BOITES_leger.mp4
+          ffmpeg -y -i LES_BOITES.mp4 -vf "fps=1/4,scale=162:288,tile=12x3" -frames:v 1 planche.png
+          ffmpeg -hide_banner -i LES_BOITES.mp4 -af ebur128=peak=true -vn -f null - 2>&1 | tail -14 > son.txt
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,duration -of default=nw=1 LES_BOITES.mp4 > info.txt
+          ls -la *.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leger
+          path: |
+            LES_BOITES_leger.mp4
+            planche.png
+            son.txt
+            info.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plein
+          path: LES_BOITES.mp4
